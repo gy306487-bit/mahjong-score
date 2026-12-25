@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>台灣麻將 LIFF 雲端記分板</title>
-  <script src="https://tailwindcss.com"></script>
-  <script charset="utf-8" src="https://line-scdn.net"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .tab-active { border-bottom: 3px solid #10b981; color: #059669; font-weight: 700; }
@@ -163,297 +163,372 @@
           <h2 class="font-bold text-slate-700">對局詳細紀錄</h2>
           <button type="button" onclick="exportCSV()" class="text-xs bg-slate-100 px-2.5 py-1 rounded border text-slate-600">匯出 CSV</button>
         </div>
-import { initializeApp } from "gstatic.com";
-import { getFirestore, doc, setDoc, onSnapshot } from "gstatic.com";
-// =====================================================================
-// 1. 請填入您的 LINE LIFF ID
-const MY_LIFF_ID = "2013417198-36wNDviH";
-// 2. 請填入您的 Firebase 專案設定
-const firebaseConfig = {
-apiKey: "AIzaSyA-yZGgW0Po9r4j74PEWgjdl6yAktrd8nU",
+        <div id="historyList" class="space-y-2 max-h-80 overflow-y-auto text-xs"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // =====================================================================
+    // 1. 請填入您的 LINE LIFF ID
+    const MY_LIFF_ID = "2013417198-36wNDviH";
+
+    // 2. 請填入您的 Firebase 專案設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyA-yZGgW0Po9r4j74PEWgjdl6yAktrd8nU",
   authDomain: "swim-259d5.firebaseapp.com",
   projectId: "swim-259d5",
   storageBucket: "swim-259d5.firebasestorage.app",
   messagingSenderId: "174134948437",
   appId: "1:174134948437:web:169398d6b3651ed290dadc",
   measurementId: "G-Z57CSNDRZZ"
-};
-// =====================================================================
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-const WINDS = ["東", "南", "西", "北"];
-let roomId = "default_demo_room";
-let myLineName = "我";
-let selectedWinner = 0;
-let selectedLoser = 1;
-let winType = "zimo";
-let gameState = {
-base: 100,
-taiValue: 20,
-players: [
-{ name: "東家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
-{ name: "南家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
-{ name: "西家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
-{ name: "北家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 }
-],
-windIndex: 0,
-dealerIndex: 0,
-streak: 0,
-history: []
-};
-async function initApp() {
-renderAll();
-try {
-if (MY_LIFF_ID && !MY_LIFF_ID.includes("請替換")) {
-await liff.init({ liffId: MY_LIFF_ID });
-if (!liff.isLoggedIn()) {
-liff.login();
-return;
-}
-const context = liff.getContext();
-if (context && context.type === "group") roomId = context.groupId;
-else if (context && context.type === "room") roomId = context.roomId;
-const profile = await liff.getProfile();
-myLineName = profile.displayName;
-document.getElementById("roomStatus").innerText = 已連線 LINE (${myLineName});
-} else {
-document.getElementById("roomStatus").innerText = "測試模式 (未設定 LIFF ID)";
-}
-} catch (e) {
-document.getElementById("roomStatus").innerText = "網頁模式 (LIFF 未啟用)";
-}
-if (firebaseConfig.apiKey.includes("請替換")) {
-document.getElementById("roomStatus").innerText += " | ⚠️ 尚未填入 Firebase 金鑰";
-return;
-}
-const roomRef = doc(db, "mahjong_rooms", roomId);
-onSnapshot(roomRef, (snapshot) => {
-if (snapshot.exists()) {
-gameState = snapshot.data();
-syncInputsFromState();
-renderAll();
-} else {
-saveStateToCloud();
-}
-}, (error) => {
-document.getElementById("roomStatus").innerText = "⚠️ Firebase 連線失敗，請檢查資料庫規則";
-});
-}
-async function saveStateToCloud() {
-renderAll();
-if (firebaseConfig.apiKey.includes("請替換")) return;
-try {
-await setDoc(doc(db, "mahjong_rooms", roomId), gameState);
-} catch (e) {
-console.error(e);
-}
-}
-function getDealerBonusTai() {
-return 2 * gameState.streak + 1;
-}
-function renderAll() {
-const currentWind = WINDS[gameState.windIndex % 4];
-const dealerWind = WINDS[gameState.dealerIndex];
-document.getElementById("windBadge").innerText = ${currentWind}風${dealerWind}局;
-document.getElementById("streakBadge").innerText = 莊家：${gameState.players[gameState.dealerIndex].name} | 連 ${gameState.streak} 拉 ${gameState.streak};
-document.getElementById("ruleSummaryText").innerText = 底 ${gameState.base} / 台 ${gameState.taiValue};
-document.getElementById("playerCards").innerHTML = gameState.players.map((p, idx) => {
-const isDealer = idx === gameState.dealerIndex;
-const scoreColor = p.score > 0 ? "text-emerald-600" : (p.score < 0 ? "text-rose-600" : "text-slate-700");
-return <div class="bg-white rounded-xl p-3 shadow-sm border-2 ${isDealer ? 'border-amber-400 bg-amber-50/30' : 'border-transparent'}"> <div class="flex justify-between items-center"> <span class="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">${WINDS[idx]}</span> ${isDealer ?莊 (連${gameState.streak}): ''} </div> <div class="font-bold text-slate-800 truncate mt-1.5">${p.name}</div> <div class="text-xl font-extrabold mt-0.5 ${scoreColor}">${p.score > 0 ? '+' + p.score : p.score}</div> </div>;
-}).join("");
-document.getElementById("winnerSelector").innerHTML = gameState.players.map((p, idx) => <button type="button" onclick="selectWinner(${idx})" class="py-2 px-1 rounded-lg border text-xs font-bold truncate ${selectedWinner === idx ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}">${p.name}</button>).join("");
-document.getElementById("loserSelector").innerHTML = gameState.players.map((p, idx) => <button type="button" onclick="selectLoser(${idx})" ${idx === selectedWinner ? 'disabled' : ''} class="py-2 px-1 rounded-lg border text-xs font-bold truncate ${idx === selectedWinner ? 'opacity-30 bg-slate-100' : (selectedLoser === idx ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300')}">${p.name}</button>).join("");
-document.getElementById("totalRoundsBadge").innerText = 總局數：${gameState.history.length};
-document.getElementById("statsTableBody").innerHTML = gameState.players.map((p, idx) => {
-const winRate = gameState.history.length > 0 ? Math.round((p.wins / gameState.history.length) * 100) : 0;
-const scoreClass = p.score >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold";
-return `
-\({p.name} <span class="text-xs text-slate-400">(\){WINDS[idx]})
-${p.score > 0 ? '+' + p.score : p.score}${p.wins}${p.zimo}${p.dealIn}${winRate}%`;
-}).join("");
-const historyEl = document.getElementById("historyList");
-historyEl.innerHTML = gameState.history.length === 0
-? <div class="text-center text-slate-400 py-4">尚無對局紀錄</div>
-: [...gameState.history].reverse().map(h => <div class="p-2.5 bg-slate-50 rounded border flex justify-between items-center"> <div><span class="font-bold text-slate-700">[${h.roundLabel}]</span> <span class="ml-1">${h.desc}</span></div> <span class="text-slate-400 text-[11px]">${h.time}</span> </div>).join("");
-updatePreview();
-}
-function syncInputsFromState() {
-document.getElementById("baseInput").value = gameState.base;
-document.getElementById("taiValueInput").value = gameState.taiValue;
-gameState.players.forEach((p, idx) => { document.getElementById(p${idx}Name).value = p.name; });
-}
-window.updatePreview = function() {
-const handTai = parseInt(document.getElementById("taiInput").value) || 0;
-const dealerBonus = getDealerBonusTai();
-const dealerIdx = gameState.dealerIndex;
-const hintEl = document.getElementById("dealerBonusHint");
-const previewEl = document.getElementById("payoutPreview");
-if (winType === "zimo") {
-let totalWin = 0;
-let lines = [];
-for (let i = 0; i < 4; i++) {
-if (i === selectedWinner) continue;
-const applyDealer = (selectedWinner === dealerIdx || i === dealerIdx);
-const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
-const amount = gameState.base + effectiveTai * gameState.taiValue;
-totalWin += amount;
-lines.push(${gameState.players[i].name} 付 ${amount} 元 (${effectiveTai}台));
-}
-hintEl.innerText = selectedWinner === dealerIdx ? 莊家自摸每家加 ${dealerBonus} 台 : 含莊家則該家加 ${dealerBonus} 台;
-previewEl.innerHTML = <div class="font-bold text-emerald-700">贏家 ${gameState.players[selectedWinner].name} 共得 +${totalWin} 元</div><div>${lines.join(" ｜ ")}</div>;
-} else {
-if (selectedLoser === selectedWinner) {
-selectedLoser = (selectedWinner + 1) % 4;
-renderAll();
-return;
-}
-const applyDealer = (selectedWinner === dealerIdx || selectedLoser === dealerIdx);
-const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
-const amount = gameState.base + effectiveTai * gameState.taiValue;
-hintEl.innerText = applyDealer ? 含莊家連莊加 ${dealerBonus} 台 : "閒家對閒家無莊家台";
-previewEl.innerHTML = <div class="font-bold text-emerald-700">${gameState.players[selectedWinner].name} 胡 ${gameState.players[selectedLoser].name}：+${amount} 元 (共 ${effectiveTai} 台)</div>;
-}
-};
-window.submitWin = function() {
-const handTai = parseInt(document.getElementById("taiInput").value) || 0;
-const dealerBonus = getDealerBonusTai();
-const dealerIdx = gameState.dealerIndex;
-const roundLabel = ${WINDS[gameState.windIndex % 4]}風${WINDS[dealerIdx]}局(連${gameState.streak});
-const snapshotBefore = JSON.parse(JSON.stringify(gameState));
-delete snapshotBefore.history;
-let desc = "";
-if (winType === "zimo") {
-let totalWin = 0;
-for (let i = 0; i < 4; i++) {
-if (i === selectedWinner) continue;
-const applyDealer = (selectedWinner === dealerIdx || i === dealerIdx);
-const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
-const amount = gameState.base + effectiveTai * gameState.taiValue;
-gameState.players[i].score -= amount;
-totalWin += amount;
-}
-gameState.players[selectedWinner].score += totalWin;
-gameState.players[selectedWinner].wins += 1;
-gameState.players[selectedWinner].zimo += 1;
-desc = ${gameState.players[selectedWinner].name} 自摸 (${handTai}台，共+${totalWin});
-} else {
-const applyDealer = (selectedWinner === dealerIdx || selectedLoser === dealerIdx);
-const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
-const amount = gameState.base + effectiveTai * gameState.taiValue;
-gameState.players[selectedWinner].score += amount;
-gameState.players[selectedLoser].score -= amount;
-gameState.players[selectedWinner].wins += 1;
-gameState.players[selectedWinner].ron += 1;
-gameState.players[selectedLoser].dealIn += 1;
-desc = ${gameState.players[selectedWinner].name} 胡 ${gameState.players[selectedLoser].name} (${effectiveTai}台，${amount}元);
-}
-gameState.history.push({
-roundLabel,
-desc,
-time: new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }),
-backup: snapshotBefore
-});
-if (selectedWinner === dealerIdx) {
-gameState.streak += 1;
-} else {
-gameState.streak = 0;
-gameState.dealerIndex = (gameState.dealerIndex + 1) % 4;
-if (gameState.dealerIndex === 0) gameState.windIndex += 1;
-}
-document.getElementById("taiInput").value = 0;
-saveStateToCloud();
-};
-window.handleDrawRound = function() {
-const roundLabel = ${WINDS[gameState.windIndex % 4]}風${WINDS[gameState.dealerIndex]}局(連${gameState.streak});
-const snapshotBefore = JSON.parse(JSON.stringify(gameState));
-delete snapshotBefore.history;
-gameState.history.push({
-roundLabel,
-desc: 流局（${gameState.players[gameState.dealerIndex].name} 連莊）,
-time: new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }),
-backup: snapshotBefore
-});
-gameState.streak += 1;
-saveStateToCloud();
-};
-window.undoLastRound = function() {
-if (gameState.history.length === 0) return alert("目前沒有可復原的紀錄");
-if (!confirm("確定要復原上一把的紀錄與分數嗎？")) return;
-const last = gameState.history.pop();
-if (last && last.backup) {
-const currentHistory = gameState.history;
-gameState = { ...last.backup, history: currentHistory };
-saveStateToCloud();
-}
-};
-window.sendSummaryToLineGroup = async function() {
-const windTitle = ${WINDS[gameState.windIndex % 4]}風${WINDS[gameState.dealerIndex]}局;
-const sorted = [...gameState.players].sort((a, b) => b.score - a.score);
-let msg = 🀄【台灣麻將即時戰績】\n進度：${windTitle} (總局數 ${gameState.history.length})\n底台：${gameState.base} / ${gameState.taiValue}\n------------------\n;
-sorted.forEach((p, i) => {
-const sign = p.score > 0 ? "+" : "";
-msg += ${i + 1}. ${p.name}：${sign}${p.score} 元 (胡${p.wins}/摸${p.zimo}/槍${p.dealIn})\n;
-});
-if (typeof liff !== "undefined" && liff.isInClient()) {
-try {
-await liff.sendMessages([{ type: "text", text: msg.trim() }]);
-alert("已發送最新戰績至 LINE 群組！");
-} catch (err) {
-alert("發送失敗，請確認 LIFF 權限已開啟 chat_message.write");
-}
-} else {
-navigator.clipboard?.writeText(msg.trim());
-alert("目前非 LINE App 內開啟，已將戰績文字複製到剪貼簿：\n\n" + msg);
-}
-};
-window.selectWinner = (idx) => { selectedWinner = idx; if (selectedLoser === idx) selectedLoser = (idx + 1) % 4; renderAll(); };
-window.selectLoser = (idx) => { selectedLoser = idx; renderAll(); };
-window.setWinType = (type) => {
-winType = type;
-document.getElementById("loserSection").classList.toggle("hidden", type === "zimo");
-document.getElementById("btn-zimo").className = type === "zimo" ? "py-2 rounded-lg border font-semibold text-sm bg-emerald-600 text-white border-emerald-600" : "py-2 rounded-lg border font-semibold text-sm bg-white text-slate-600 border-slate-300";
-document.getElementById("btn-ron").className = type === "ron" ? "py-2 rounded-lg border font-semibold text-sm bg-rose-600 text-white border-rose-600" : "py-2 rounded-lg border font-semibold text-sm bg-white text-slate-600 border-slate-300";
-updatePreview();
-};
-window.adjustTai = (delta) => {
-const el = document.getElementById("taiInput");
-el.value = Math.max(0, (parseInt(el.value) || 0) + delta);
-updatePreview();
-};
-window.setTai = (val) => { document.getElementById("taiInput").value = val; updatePreview(); };
-window.fillMyLineName = (idx) => { document.getElementById(p${idx}Name).value = myLineName; };
-window.saveSettings = () => {
-gameState.base = parseInt(document.getElementById("baseInput").value) || 100;
-gameState.taiValue = parseInt(document.getElementById("taiValueInput").value) || 20;
-for (let i = 0; i < 4; i++) {
-gameState.players[i].name = document.getElementById(p${i}Name).value.trim() || ${WINDS[i]}家;
-}
-saveStateToCloud();
-alert("設定已儲存並同步給群組所有人！");
-};
-window.resetAllGame = () => {
-if (!confirm("確定要清空目前所有金額與歷史紀錄重新開始嗎？")) return;
-gameState.players.forEach(p => { p.score = 0; p.wins = 0; p.zimo = 0; p.ron = 0; p.dealIn = 0; });
-gameState.windIndex = 0;
-gameState.dealerIndex = 0;
-gameState.streak = 0;
-gameState.history = [];
-saveStateToCloud();
-};
-window.exportCSV = () => {
-let csv = "\uFEFF局數,對局內容,時間\n";
-gameState.history.forEach(h => { csv += "${h.roundLabel}","${h.desc}","${h.time}"\n; });
-const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-const link = document.createElement("a");
-link.href = URL.createObjectURL(blob);
-link.download = 麻將戰績_${new Date().toISOString().slice(0,10)}.csv;
-link.click();
-};
-window.switchTab = (tab) => {
-["game", "stats", "settings"].forEach(t => {
-document.getElementById(view-${t}).classList.toggle("hidden", t !== tab);
-document.getElementById(tab-${t}).classList.toggle("tab-active", t === tab);
-});
-};
-initApp();
+    };
+    // =====================================================================
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const WINDS = ["東", "南", "西", "北"];
+    let roomId = "default_demo_room";
+    let myLineName = "我";
+    let selectedWinner = 0;
+    let selectedLoser = 1;
+    let winType = "zimo";
+
+    let gameState = {
+      base: 100,
+      taiValue: 20,
+      players: [
+        { name: "東家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
+        { name: "南家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
+        { name: "西家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 },
+        { name: "北家", score: 0, wins: 0, zimo: 0, ron: 0, dealIn: 0 }
+      ],
+      windIndex: 0,
+      dealerIndex: 0,
+      streak: 0,
+      history: []
+    };
+
+    async function initApp() {
+      renderAll();
+      try {
+        if (MY_LIFF_ID && !MY_LIFF_ID.includes("請替換")) {
+          await liff.init({ liffId: MY_LIFF_ID });
+          if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+          }
+          const context = liff.getContext();
+          if (context && context.type === "group") roomId = context.groupId;
+          else if (context && context.type === "room") roomId = context.roomId;
+          const profile = await liff.getProfile();
+          myLineName = profile.displayName;
+          document.getElementById("roomStatus").innerText = `已連線 LINE (${myLineName})`;
+        } else {
+          document.getElementById("roomStatus").innerText = "測試模式 (未設定 LIFF ID)";
+        }
+      } catch (e) {
+        document.getElementById("roomStatus").innerText = "網頁模式 (LIFF 未啟用)";
+      }
+
+      if (firebaseConfig.apiKey.includes("請替換")) {
+        document.getElementById("roomStatus").innerText += " | ⚠️ 尚未填入 Firebase 金鑰";
+        return;
+      }
+
+      const roomRef = doc(db, "mahjong_rooms", roomId);
+      onSnapshot(roomRef, (snapshot) => {
+        if (snapshot.exists()) {
+          gameState = snapshot.data();
+          syncInputsFromState();
+          renderAll();
+        } else {
+          saveStateToCloud();
+        }
+      }, (error) => {
+        document.getElementById("roomStatus").innerText = "⚠️ Firebase 連線失敗，請檢查資料庫規則";
+      });
+    }
+
+    async function saveStateToCloud() {
+      renderAll();
+      if (firebaseConfig.apiKey.includes("請替換")) return;
+      try {
+        await setDoc(doc(db, "mahjong_rooms", roomId), gameState);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function getDealerBonusTai() {
+      return 2 * gameState.streak + 1;
+    }
+
+    function renderAll() {
+      const currentWind = WINDS[gameState.windIndex % 4];
+      const dealerWind = WINDS[gameState.dealerIndex];
+      document.getElementById("windBadge").innerText = `${currentWind}風${dealerWind}局`;
+      document.getElementById("streakBadge").innerText = `莊家：${gameState.players[gameState.dealerIndex].name} | 連 ${gameState.streak} 拉 ${gameState.streak}`;
+      document.getElementById("ruleSummaryText").innerText = `底 ${gameState.base} / 台 ${gameState.taiValue}`;
+
+      document.getElementById("playerCards").innerHTML = gameState.players.map((p, idx) => {
+        const isDealer = idx === gameState.dealerIndex;
+        const scoreColor = p.score > 0 ? "text-emerald-600" : (p.score < 0 ? "text-rose-600" : "text-slate-700");
+        return `
+          <div class="bg-white rounded-xl p-3 shadow-sm border-2 ${isDealer ? 'border-amber-400 bg-amber-50/30' : 'border-transparent'}">
+            <div class="flex justify-between items-center">
+              <span class="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">${WINDS[idx]}</span>
+              ${isDealer ? `<span class="text-[11px] font-bold bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded">莊 (連${gameState.streak})</span>` : ''}
+            </div>
+            <div class="font-bold text-slate-800 truncate mt-1.5">${p.name}</div>
+            <div class="text-xl font-extrabold mt-0.5 ${scoreColor}">${p.score > 0 ? '+' + p.score : p.score}</div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("winnerSelector").innerHTML = gameState.players.map((p, idx) => `
+        <button type="button" onclick="selectWinner(${idx})" class="py-2 px-1 rounded-lg border text-xs font-bold truncate ${selectedWinner === idx ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}">${p.name}</button>
+      `).join("");
+
+      document.getElementById("loserSelector").innerHTML = gameState.players.map((p, idx) => `
+        <button type="button" onclick="selectLoser(${idx})" ${idx === selectedWinner ? 'disabled' : ''} class="py-2 px-1 rounded-lg border text-xs font-bold truncate ${idx === selectedWinner ? 'opacity-30 bg-slate-100' : (selectedLoser === idx ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300')}">${p.name}</button>
+      `).join("");
+
+      document.getElementById("totalRoundsBadge").innerText = `總局數：${gameState.history.length}`;
+      document.getElementById("statsTableBody").innerHTML = gameState.players.map((p, idx) => {
+        const winRate = gameState.history.length > 0 ? Math.round((p.wins / gameState.history.length) * 100) : 0;
+        const scoreClass = p.score >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold";
+        return `
+          <tr>
+            <td class="p-3 font-semibold">${p.name} <span class="text-xs text-slate-400">(${WINDS[idx]})</span></td>
+            <td class="p-3 text-right ${scoreClass}">${p.score > 0 ? '+' + p.score : p.score}</td>
+            <td class="p-3 text-center font-medium">${p.wins}</td>
+            <td class="p-3 text-center text-slate-600">${p.zimo}</td>
+            <td class="p-3 text-center text-rose-500">${p.dealIn}</td>
+            <td class="p-3 text-right text-slate-500">${winRate}%</td>
+          </tr>
+        `;
+      }).join("");
+
+      const historyEl = document.getElementById("historyList");
+      historyEl.innerHTML = gameState.history.length === 0
+        ? `<div class="text-center text-slate-400 py-4">尚無對局紀錄</div>`
+        : [...gameState.history].reverse().map(h => `
+          <div class="p-2.5 bg-slate-50 rounded border flex justify-between items-center">
+            <div><span class="font-bold text-slate-700">[${h.roundLabel}]</span> <span class="ml-1">${h.desc}</span></div>
+            <span class="text-slate-400 text-[11px]">${h.time}</span>
+          </div>
+        `).join("");
+
+      updatePreview();
+    }
+
+    function syncInputsFromState() {
+      document.getElementById("baseInput").value = gameState.base;
+      document.getElementById("taiValueInput").value = gameState.taiValue;
+      gameState.players.forEach((p, idx) => { document.getElementById(`p${idx}Name`).value = p.name; });
+    }
+
+    window.updatePreview = function() {
+      const handTai = parseInt(document.getElementById("taiInput").value) || 0;
+      const dealerBonus = getDealerBonusTai();
+      const dealerIdx = gameState.dealerIndex;
+      const hintEl = document.getElementById("dealerBonusHint");
+      const previewEl = document.getElementById("payoutPreview");
+
+      if (winType === "zimo") {
+        let totalWin = 0;
+        let lines = [];
+        for (let i = 0; i < 4; i++) {
+          if (i === selectedWinner) continue;
+          const applyDealer = (selectedWinner === dealerIdx || i === dealerIdx);
+          const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
+          const amount = gameState.base + effectiveTai * gameState.taiValue;
+          totalWin += amount;
+          lines.push(`${gameState.players[i].name} 付 ${amount} 元 (${effectiveTai}台)`);
+        }
+        hintEl.innerText = selectedWinner === dealerIdx ? `莊家自摸每家加 ${dealerBonus} 台` : `含莊家則該家加 ${dealerBonus} 台`;
+        previewEl.innerHTML = `<div class="font-bold text-emerald-700">贏家 ${gameState.players[selectedWinner].name} 共得 +${totalWin} 元</div><div>${lines.join(" ｜ ")}</div>`;
+      } else {
+        if (selectedLoser === selectedWinner) {
+          selectedLoser = (selectedWinner + 1) % 4;
+          renderAll();
+          return;
+        }
+        const applyDealer = (selectedWinner === dealerIdx || selectedLoser === dealerIdx);
+        const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
+        const amount = gameState.base + effectiveTai * gameState.taiValue;
+        hintEl.innerText = applyDealer ? `含莊家連莊加 ${dealerBonus} 台` : "閒家對閒家無莊家台";
+        previewEl.innerHTML = `<div class="font-bold text-emerald-700">${gameState.players[selectedWinner].name} 胡 ${gameState.players[selectedLoser].name}：+${amount} 元 (共 ${effectiveTai} 台)</div>`;
+      }
+    };
+
+    window.submitWin = function() {
+      const handTai = parseInt(document.getElementById("taiInput").value) || 0;
+      const dealerBonus = getDealerBonusTai();
+      const dealerIdx = gameState.dealerIndex;
+      const roundLabel = `${WINDS[gameState.windIndex % 4]}風${WINDS[dealerIdx]}局(連${gameState.streak})`;
+      const snapshotBefore = JSON.parse(JSON.stringify(gameState));
+      delete snapshotBefore.history;
+
+      let desc = "";
+      if (winType === "zimo") {
+        let totalWin = 0;
+        for (let i = 0; i < 4; i++) {
+          if (i === selectedWinner) continue;
+          const applyDealer = (selectedWinner === dealerIdx || i === dealerIdx);
+          const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
+          const amount = gameState.base + effectiveTai * gameState.taiValue;
+          gameState.players[i].score -= amount;
+          totalWin += amount;
+        }
+        gameState.players[selectedWinner].score += totalWin;
+        gameState.players[selectedWinner].wins += 1;
+        gameState.players[selectedWinner].zimo += 1;
+        desc = `${gameState.players[selectedWinner].name} 自摸 (${handTai}台，共+${totalWin})`;
+      } else {
+        const applyDealer = (selectedWinner === dealerIdx || selectedLoser === dealerIdx);
+        const effectiveTai = handTai + (applyDealer ? dealerBonus : 0);
+        const amount = gameState.base + effectiveTai * gameState.taiValue;
+        gameState.players[selectedWinner].score += amount;
+        gameState.players[selectedLoser].score -= amount;
+        gameState.players[selectedWinner].wins += 1;
+        gameState.players[selectedWinner].ron += 1;
+        gameState.players[selectedLoser].dealIn += 1;
+        desc = `${gameState.players[selectedWinner].name} 胡 ${gameState.players[selectedLoser].name} (${effectiveTai}台，${amount}元)`;
+      }
+
+      gameState.history.push({
+        roundLabel,
+        desc,
+        time: new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }),
+        backup: snapshotBefore
+      });
+
+      if (selectedWinner === dealerIdx) {
+        gameState.streak += 1;
+      } else {
+        gameState.streak = 0;
+        gameState.dealerIndex = (gameState.dealerIndex + 1) % 4;
+        if (gameState.dealerIndex === 0) gameState.windIndex += 1;
+      }
+
+      document.getElementById("taiInput").value = 0;
+      saveStateToCloud();
+    };
+
+    window.handleDrawRound = function() {
+      const roundLabel = `${WINDS[gameState.windIndex % 4]}風${WINDS[gameState.dealerIndex]}局(連${gameState.streak})`;
+      const snapshotBefore = JSON.parse(JSON.stringify(gameState));
+      delete snapshotBefore.history;
+
+      gameState.history.push({
+        roundLabel,
+        desc: `流局（${gameState.players[gameState.dealerIndex].name} 連莊）`,
+        time: new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" }),
+        backup: snapshotBefore
+      });
+      gameState.streak += 1;
+      saveStateToCloud();
+    };
+
+    window.undoLastRound = function() {
+      if (gameState.history.length === 0) return alert("目前沒有可復原的紀錄");
+      if (!confirm("確定要復原上一把的紀錄與分數嗎？")) return;
+      const last = gameState.history.pop();
+      if (last && last.backup) {
+        const currentHistory = gameState.history;
+        gameState = { ...last.backup, history: currentHistory };
+        saveStateToCloud();
+      }
+    };
+
+    window.sendSummaryToLineGroup = async function() {
+      const windTitle = `${WINDS[gameState.windIndex % 4]}風${WINDS[gameState.dealerIndex]}局`;
+      const sorted = [...gameState.players].sort((a, b) => b.score - a.score);
+      let msg = `🀄【台灣麻將即時戰績】
+進度：${windTitle} (總局數 ${gameState.history.length})
+底台：${gameState.base} / ${gameState.taiValue}
+------------------
+`;
+      sorted.forEach((p, i) => {
+        const sign = p.score > 0 ? "+" : "";
+        msg += `${i + 1}. ${p.name}：${sign}${p.score} 元 (胡${p.wins}/摸${p.zimo}/槍${p.dealIn})
+`;
+      });
+
+      if (typeof liff !== "undefined" && liff.isInClient()) {
+        try {
+          await liff.sendMessages([{ type: "text", text: msg.trim() }]);
+          alert("已發送最新戰績至 LINE 群組！");
+        } catch (err) {
+          alert("發送失敗，請確認 LIFF 權限已開啟 chat_message.write");
+        }
+      } else {
+        navigator.clipboard?.writeText(msg.trim());
+        alert("目前非 LINE App 內開啟，已將戰績文字複製到剪貼簿：
+
+" + msg);
+      }
+    };
+
+    window.selectWinner = (idx) => { selectedWinner = idx; if (selectedLoser === idx) selectedLoser = (idx + 1) % 4; renderAll(); };
+    window.selectLoser = (idx) => { selectedLoser = idx; renderAll(); };
+    window.setWinType = (type) => {
+      winType = type;
+      document.getElementById("loserSection").classList.toggle("hidden", type === "zimo");
+      document.getElementById("btn-zimo").className = type === "zimo" ? "py-2 rounded-lg border font-semibold text-sm bg-emerald-600 text-white border-emerald-600" : "py-2 rounded-lg border font-semibold text-sm bg-white text-slate-600 border-slate-300";
+      document.getElementById("btn-ron").className = type === "ron" ? "py-2 rounded-lg border font-semibold text-sm bg-rose-600 text-white border-rose-600" : "py-2 rounded-lg border font-semibold text-sm bg-white text-slate-600 border-slate-300";
+      updatePreview();
+    };
+    window.adjustTai = (delta) => {
+      const el = document.getElementById("taiInput");
+      el.value = Math.max(0, (parseInt(el.value) || 0) + delta);
+      updatePreview();
+    };
+    window.setTai = (val) => { document.getElementById("taiInput").value = val; updatePreview(); };
+    window.fillMyLineName = (idx) => { document.getElementById(`p${idx}Name`).value = myLineName; };
+    window.saveSettings = () => {
+      gameState.base = parseInt(document.getElementById("baseInput").value) || 100;
+      gameState.taiValue = parseInt(document.getElementById("taiValueInput").value) || 20;
+      for (let i = 0; i < 4; i++) {
+        gameState.players[i].name = document.getElementById(`p${i}Name`).value.trim() || `${WINDS[i]}家`;
+      }
+      saveStateToCloud();
+      alert("設定已儲存並同步給群組所有人！");
+    };
+    window.resetAllGame = () => {
+      if (!confirm("確定要清空目前所有金額與歷史紀錄重新開始嗎？")) return;
+      gameState.players.forEach(p => { p.score = 0; p.wins = 0; p.zimo = 0; p.ron = 0; p.dealIn = 0; });
+      gameState.windIndex = 0;
+      gameState.dealerIndex = 0;
+      gameState.streak = 0;
+      gameState.history = [];
+      saveStateToCloud();
+    };
+    window.exportCSV = () => {
+      let csv = "﻿局數,對局內容,時間
+";
+      gameState.history.forEach(h => { csv += `"${h.roundLabel}","${h.desc}","${h.time}"
+`; });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `麻將戰績_${new Date().toISOString().slice(0,10)}.csv`;
+      link.click();
+    };
+    window.switchTab = (tab) => {
+      ["game", "stats", "settings"].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle("hidden", t !== tab);
+        document.getElementById(`tab-${t}`).classList.toggle("tab-active", t === tab);
+      });
+    };
+
+    initApp();
+  </script>
+</body>
+</html>
