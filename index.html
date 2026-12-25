@@ -165,9 +165,10 @@
         </div>
 import { initializeApp } from "gstatic.com";
 import { getFirestore, doc, setDoc, onSnapshot } from "gstatic.com";
-// 1. 填入您的 LINE LIFF ID
+// =====================================================================
+// 1. 請填入您的 LINE LIFF ID
 const MY_LIFF_ID = "2013417198-36wNDviH";
-// 2. 填入您的 Firebase 專案設定
+// 2. 請填入您的 Firebase 專案設定
 const firebaseConfig = {
 apiKey: "AIzaSyA-yZGgW0Po9r4j74PEWgjdl6yAktrd8nU",
   authDomain: "swim-259d5.firebaseapp.com",
@@ -177,6 +178,7 @@ apiKey: "AIzaSyA-yZGgW0Po9r4j74PEWgjdl6yAktrd8nU",
   appId: "1:174134948437:web:169398d6b3651ed290dadc",
   measurementId: "G-Z57CSNDRZZ"
 };
+// =====================================================================
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const WINDS = ["東", "南", "西", "北"];
